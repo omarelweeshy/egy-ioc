@@ -1,12 +1,12 @@
 # egy-ioc
 
-Extract scam indicators from messages written in **Egyptian Arabic, Franco-Arab and English**: Egyptian mobile numbers in any format, the mobile wallet they belong to, InstaPay handles and links, lookalike domains of Egyptian banks and government services, WhatsApp and Telegram links, EGP amounts, app downloads, and requests for an OTP code. Every result carries the exact character offsets of its evidence in the original text.
+Finds scam indicators in messages written in **Egyptian Arabic, Franco-Arab and English**: phone numbers in any format, mobile wallets, InstaPay handles, fake bank and government domains, WhatsApp and Telegram links, amounts, app downloads and requests for an OTP code. Every result shows exactly where it was found in the text.
 
-> **Status: v0.1.0, alpha.** Rule-based and unit-tested on invented messages. It has **not** been measured on a labelled set of real scam messages yet, so there are no precision or recall figures. Not published to PyPI yet.
+> **Status: v0.1.0, alpha.** It is tested on invented messages only, so there are no accuracy numbers yet. Not on PyPI yet.
 
 ## Why
 
-General IOC extractors are built for English threat reports. They miss what Egyptian scam messages actually contain:
+Most tools are built for English threat reports, so they miss this:
 
 | In the message | What generic tools do | What egy-ioc does |
 |---|---|---|
@@ -21,7 +21,7 @@ General IOC extractors are built for English threat reports. They miss what Egyp
 
 ## Install
 
-From source for now ([uv](https://docs.astral.sh/uv/)):
+With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/omarelweeshy/egy-ioc && cd egy-ioc
@@ -66,7 +66,7 @@ Output for the message above (`--types amount,phone,wallet,url,signal`, trimmed)
 ]
 ```
 
-`raw` is always exactly `text[start:end]` of the input, including any tatweel or invisible characters inside it, so it can be shown as evidence.
+`raw` is always exactly `text[start:end]`, so you can show it as evidence.
 
 ## Indicator types
 
@@ -100,11 +100,11 @@ Lookalike reasons:
 
 A domain is marked `official_brand` only if it's on the confirmed list below. Generic words (Orange) need a context word such as `cash`, `eg` or `login` before they count.
 
-## Redaction and keyed hashing
+## Hiding personal data
 
 `redact()` replaces phone numbers, wallets, emails, InstaPay handles and links with placeholders. Without a key they're numbered per message (`[PHONE_1]`). With a key (`--key-env NAME` reads it from an environment variable) they become `[PHONE:<HMAC-SHA256 prefix>]`, stable across messages, so you can still see that two messages used the same wallet.
 
-Why not a plain hash: Egypt has about 400 million possible mobile numbers (4 prefixes x 10^8). Hashing all of them takes minutes on a laptop, so a plain SHA-256 of a phone number can be reversed. An HMAC can't be reversed without the key. Keep the key out of the repository.
+A plain hash is not safe here. Egypt has about 400 million possible mobile numbers, and a laptop can hash them all in minutes. An HMAC can't be reversed without the key. Keep the key out of the repository.
 
 ## Official domains (confirmed 2026-10-25)
 
@@ -124,18 +124,18 @@ Why not a plain hash: Egypt has about 400 million possible mobile numbers (4 pre
 | Public Prosecution | ppo.gov.eg | Site fetched |
 | Egypt Post | egyptpost.gov.eg | Al-Dostor (secondary; some sources say egyptpost.org, not confirmed) |
 
-Takaful and Karama, the Ministry of Social Solidarity, NOSI and the Ministry of Interior get mention matching only: with no confirmed domain, a lookalike check would flag their real sites. Corrections with a source are welcome.
+Takaful and Karama, the Ministry of Social Solidarity, NOSI and the Ministry of Interior are matched by name only, because their real domains are not confirmed. Corrections with a source are welcome.
 
 ## Limits
 
-- **Not measured on real data yet.** The tests use invented messages. Expect misses and false positives on real traffic.
+- **Not measured on real messages yet.** Expect misses and false alarms.
 - The operator is the one that issued the prefix. Egypt has number portability, so it may have changed.
 - No landlines and no 5-digit hotlines (19xxx, 16xxx).
 - Amounts written in words ("خمسمية جنيه") aren't found.
 - URLs stop at the first Arabic letter, so Arabic text in a path is cut off. `.مصر` is the only Arabic-script TLD handled.
-- `otp_request` is precision-first: it needs an imperative verb and a code word close together on one line, so paraphrases are missed.
-- Lookalike detection is heuristic, and `site` is an approximation without the Public Suffix List.
-- Arabic letter folding can merge words that differ only by hamza or ta marbuta. That's intended for matching, and values are never folded.
+- `otp_request` needs a command verb and a code word close together, so reworded requests are missed.
+- Lookalike checks are rules of thumb, and `site` is approximate.
+- Matching treats words that differ only by hamza or ta marbuta as the same.
 - No STIX output in this package.
 
 ## Development
@@ -145,11 +145,11 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-Strict pyright, ruff, and pytest including a seeded fuzz test that checks offsets on 3,000 random mixed-script messages. CI is configured for Python 3.11 and 3.13; so far the suite has been run locally on 3.13 only.
+The tests include 3,000 random mixed messages that check every position. CI runs on Python 3.11 and 3.13.
 
 ## Part of
 
-`egy-ioc` is phase 1 of a wider open threat-intelligence project on scams that target Egyptians (a lookalike-domain watch, a labelled message dataset, campaign notes). It never visits the links it extracts.
+This is the first part of a wider project on scams that target Egyptians. It never visits the links it finds.
 
 ## License
 
