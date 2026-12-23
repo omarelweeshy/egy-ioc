@@ -150,9 +150,11 @@ def has_valid_tld(host: str) -> bool:
 
 
 def _suffix(host: str, suffixes: frozenset[str]) -> str | None:
-    for s in suffixes:
-        if host == s or host.endswith("." + s):
-            return s
+    """The longest entry that `host` is or sits under."""
+    while host:
+        if host in suffixes:
+            return host
+        _, _, host = host.partition(".")
     return None
 
 
@@ -177,6 +179,12 @@ def _name_tokens(host: str, site: str) -> list[str]:
     else:
         keep = labels[: len(labels) - (site.count("."))]
     return [t for label in keep for t in re.split(r"-+", label) if t and t != "www"]
+
+
+@cache
+def _brand_skeletons(brand_id: str) -> tuple[tuple[str, str], ...]:
+    """(token, skeleton) pairs of a brand, worked out once."""
+    return tuple((t, _skeleton(t)) for b in BRANDS if b.id == brand_id for t in b.tokens)
 
 
 def _skeleton(s: str) -> str:
@@ -234,35 +242,60 @@ class HostInfo:
         return out
 
 
+_OFFICIAL = {d: b.id for b in reversed(BRANDS) for d in b.official}
+_OFFICIAL_DOMAINS = frozenset(_OFFICIAL)
+
+
 def _official_brand(host: str) -> str | None:
-    for b in BRANDS:
-        if _suffix(host, frozenset(b.official)) is not None:
-            return b.id
-    return None
+    found = _suffix(host, _OFFICIAL_DOMAINS)
+    return _OFFICIAL[found] if found else None
 
 
-def _lookalike(host: str, unicode_host: str, site: str, b: Brand) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _NameParts:
+    """What every brand check needs from a host, worked out once per host."""
+
+    tokens: list[str]
+    folded_tokens: list[str]
+    joined: str
+    joined_folded: str
+    skeleton: str
+    has_context: bool
+
+
+def _name_parts(host: str, unicode_host: str, site: str) -> _NameParts:
+    tokens = _name_tokens(host, site)
+    # Homoglyphs: compare the Unicode form with Cyrillic/Greek folded to Latin as well.
+    folded = fold(unicode_host)
+    folded_tokens = _name_tokens(folded, site_of(folded))
+    joined_folded = "".join(folded_tokens)
+    return _NameParts(
+        tokens=tokens,
+        folded_tokens=folded_tokens,
+        joined="".join(tokens),
+        joined_folded=joined_folded,
+        skeleton=_skeleton(joined_folded),
+        has_context=any(t in CONTEXT_TOKENS for t in tokens),
+    )
+
+
+def _lookalike(host: str, name: _NameParts, b: Brand) -> str | None:
     if not b.official:
         return None
     for d in b.official:  # "ipn.eg.verify-account.top": the real domain worn as a costume
-        if re.search(rf"(?:^|[.-]){re.escape(d)}(?:[.-]|$)", host):
+        if d in host and re.search(rf"(?:^|[.-]){re.escape(d)}(?:[.-]|$)", host):
             return "official_domain_in_name"
-    tokens = _name_tokens(host, site)
-    # Homoglyphs: compare the Unicode form with Cyrillic/Greek folded to Latin as well.
-    folded_tokens = _name_tokens(fold(unicode_host), site_of(fold(unicode_host)))
-    joined = "".join(tokens)
-    joined_folded = "".join(folded_tokens)
-    if b.generic and not any(t in CONTEXT_TOKENS for t in tokens):
+    if b.generic and not name.has_context:
         return None
-    for t in b.tokens:
-        if t in joined:
+    for t, skeleton in _brand_skeletons(b.id):
+        if t in name.joined:
             return "contains_brand"
-        if t in joined_folded or _skeleton(t) in _skeleton(joined_folded):
+        if t in name.joined_folded or skeleton in name.skeleton:
             return "homoglyph"
-        if len(t) >= 6 and any(_edit_distance_le1(x, t) for x in folded_tokens if len(x) >= 5):
+        if len(t) >= 6 and any(_edit_distance_le1(x, t) for x in name.folded_tokens if len(x) >= 5):
             return "typo"
     for st in b.short_tokens:
-        if st in tokens or st in folded_tokens:
+        if st in name.tokens or st in name.folded_tokens:
             return "brand_label"
     return None
 
@@ -283,8 +316,9 @@ def analyze_host(host: str) -> HostInfo | None:
     official = _official_brand(bare)
     lookalike = reason = None
     if official is None:
+        name = _name_parts(bare, to_unicode(bare), site)
         for b in BRANDS:
-            reason = _lookalike(bare, to_unicode(bare), site, b)
+            reason = _lookalike(bare, name, b)
             if reason:
                 lookalike = b.id
                 break
