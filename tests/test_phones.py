@@ -76,6 +76,37 @@ def test_find_phones_does_not_double_count_egyptian_as_international() -> None:
     assert len(find_phones("+201000000001")) == 1
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "الخط الساخن 19555",
+        "اتصل بينا على ١٩٥٥٥ دلوقتي",
+        "للاستفسار اتصل بـ 19555.",
+        "كلم خدمة العملاء 19555",
+        "19555 الخط الساخن للبنك",
+        "Call our hotline: 19555",
+    ],
+)
+def test_hotlines(text: str) -> None:
+    (h,) = [i for i in extract(text) if i.type == "hotline"]
+    assert h.value == "19555"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "رقم الطلب 19555",  # no word about calling
+        "اتصل واكسب 15000 جنيه",  # money
+        "اتصل على 01000019555",  # part of a mobile number
+        "اتصل بينا\nكود 19555",  # another line
+        "اتصل على 13555",  # not a hotline range
+        "call 19555.50",
+    ],
+)
+def test_not_hotlines(text: str) -> None:
+    assert [i for i in extract(text) if i.type == "hotline"] == []
+
+
 def test_egyptian_e164() -> None:
     assert egyptian_e164("01000000001") == "+201000000001"
     assert egyptian_e164("201500000001") == "+201500000001"

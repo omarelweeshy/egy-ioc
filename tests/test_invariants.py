@@ -35,6 +35,7 @@ def test_samples_cover_every_indicator_type() -> None:
         "messaging_link",
         "instapay_handle",
         "phone",
+        "hotline",
         "wallet",
         "amount",
         "file",

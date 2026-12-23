@@ -33,4 +33,6 @@ SAMPLES: tuple[str, ...] = (
     "الشقة متاحة، ادفع العربون 10,000 جنيه على رقم01000000005 أو كلم المالك +44 7700 900123",
     # A link whose real host hides after "@" (userinfo trick)
     "Update your InstaPay: https://instapay.eg@ipn-update.test/login",
+    # Fake customer service: a hotline and an amount in words
+    "حسابك هيتقفل النهاردة. ادفع ألف وخمسمية جنيه أو اتصل بخدمة العملاء على ١٥٥٥٥",
 )

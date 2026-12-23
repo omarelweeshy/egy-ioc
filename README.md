@@ -1,6 +1,6 @@
 # egy-ioc
 
-Finds scam indicators in messages written in **Egyptian Arabic, Franco-Arab and English**: phone numbers in any format, mobile wallets, InstaPay handles, fake bank and government domains, WhatsApp and Telegram links, amounts, app downloads and requests for an OTP code. Every result shows exactly where it was found in the text.
+Finds scam indicators in messages written in **Egyptian Arabic, Franco-Arab and English**: phone numbers in any format, mobile wallets, InstaPay handles, fake bank and government domains, WhatsApp and Telegram links, amounts in digits or words, app downloads and requests for an OTP code. Every result shows exactly where it was found in the text.
 
 > **Status: v0.1.0, alpha.** It is tested on invented messages only, so there are no accuracy numbers yet. Not on PyPI yet.
 
@@ -73,13 +73,14 @@ Output for the message above (`--types amount,phone,wallet,url,signal`, trimmed)
 | Type | Value | Notes |
 |---|---|---|
 | `phone` | E.164 | Egyptian mobiles (010, 011, 012, 015) in any common format; other numbers written with `+` or `00` as `country: intl` |
+| `hotline` | Five digits | 15xxx to 19xxx, only with a word like الخط الساخن, اتصل or hotline close to it |
 | `wallet` | E.164 | A mobile number with a wallet keyword within 60 characters before or 40 after: Vodafone Cash, e& / Etisalat Cash, Orange Cash, WE Pay, InstaPay, or a generic "محفظة" (`unknown`) |
 | `instapay_handle` | `name@instapay` | Lowercased |
 | `instapay_link` | URL | Links on `ipn.eg` |
 | `url`, `domain` | Refanged, lowercase host | Host analysis in `attrs`, see below |
 | `email` | Lowercase | Same host analysis for its domain |
 | `messaging_link` | URL | `wa.me`, `api.whatsapp.com`, `chat.whatsapp.com`, `t.me`; a number in the link is also reported as a `phone` |
-| `amount` | Decimal string, EGP | Digits with جنيه / ج / ج.م / EGP / LE, and الف / آلاف / مليون multipliers |
+| `amount` | Decimal string, EGP | Digits with جنيه / ج / ج.م / EGP / LE, and الف / آلاف / مليون multipliers. Also in words: خمسمية جنيه, ألف ونص, نص مليون |
 | `file` | File name | `.apk`, `.xapk`, `.exe`, `.msi`, `.jar`, ... outside links (links get `file_ext`) |
 | `brand` | Brand id | Mentions of 20 Egyptian banks, wallets, telecoms and government bodies |
 | `signal` | `otp_request` or `mixed_script` | Behaviour, not an indicator |
@@ -130,8 +131,8 @@ Takaful and Karama, the Ministry of Social Solidarity, NOSI and the Ministry of 
 
 - **Not measured on real messages yet.** Expect misses and false alarms.
 - The operator is the one that issued the prefix. Egypt has number portability, so it may have changed.
-- No landlines and no 5-digit hotlines (19xxx, 16xxx).
-- Amounts written in words ("خمسمية جنيه") aren't found.
+- No landlines.
+- Amounts in words need جنيه after them. Unclear ones ("مية ونص جنيه") are skipped, not guessed.
 - URLs stop at the first Arabic letter, so Arabic text in a path is cut off. `.مصر` is the only Arabic-script TLD handled.
 - `otp_request` needs a command verb and a code word close together, so reworded requests are missed.
 - Lookalike checks are rules of thumb, and `site` is approximate.

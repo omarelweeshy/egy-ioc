@@ -2,8 +2,8 @@
 
 Passes run in a fixed order and later passes skip spans that earlier ones claimed: links first
 (so digits inside a URL aren't read as a phone number), then emails, InstaPay handles, phone
-numbers, amounts and file names. Brand mentions skip links and handles too. Wallets and signals
-are added on top and may overlap other indicators.
+numbers, amounts, hotlines and file names. Brand mentions skip links and handles too. Wallets and
+signals are added on top and may overlap other indicators.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from functools import cache
 from egy_ioc.amounts import find_amounts
 from egy_ioc.brands import BRANDS_BY_ID, folded_aliases, folded_wallet_keywords
 from egy_ioc.domains import MESSAGING_HOSTS, analyze_host
+from egy_ioc.hotlines import find_hotlines
 from egy_ioc.keywords import compile_alternation, find_words
 from egy_ioc.model import Indicator, IndicatorType
 from egy_ioc.normalize import Normalized, normalize
@@ -256,10 +257,13 @@ def _wallets(b: _Builder) -> None:
             )
 
 
-def _amounts_and_files(b: _Builder) -> None:
+def _amounts_hotlines_files(b: _Builder) -> None:
     for a in find_amounts(b.n.folded):
         if b.free(a.start, a.end):
             b.add("amount", a.value, a.start, a.end, {"currency": "EGP"})
+    for h in find_hotlines(b.n.folded):
+        if b.free(h.start, h.end):
+            b.add("hotline", h.number, h.start, h.end, {"country": "EG"})
     for m in _FILE.finditer(b.n.text):
         if b.free(m.start(), m.end()):
             ext = m.group(0).rsplit(".", 1)[-1].lower()
@@ -287,7 +291,7 @@ def extract(text: str, types: Collection[IndicatorType] | None = None) -> list[I
         _emails_and_handles(b)
         _phones(b)
         _wallets(b)
-        _amounts_and_files(b)
+        _amounts_hotlines_files(b)
         _brands(b)
         _signals(b)
     found = b.found if types is None else [i for i in b.found if i.type in types]
