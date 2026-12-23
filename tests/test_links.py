@@ -81,6 +81,25 @@ def test_not_lookalikes(host: str) -> None:
     assert info.lookalike is None
 
 
+@pytest.mark.parametrize(
+    ("host", "site"),
+    [
+        ("www.shop.com.ph", "shop.com.ph"),
+        ("a.b.shop.co.id", "shop.co.id"),
+        ("login.shop.com.eg", "shop.com.eg"),
+        ("x.shop.sci.eg", "shop.sci.eg"),
+        ("a.shop.example", "shop.example"),
+        ("a.com.example", "com.example"),  # only two-letter country codes have these suffixes
+        ("com.ph", "com.ph"),
+        ("a.b.us.ci", "b.us.ci"),
+    ],
+)
+def test_site_is_the_registered_name(host: str, site: str) -> None:
+    info = analyze_host(host)
+    assert info is not None
+    assert info.site == site
+
+
 def test_punycode_homoglyph() -> None:
     # "cіbeg" with a Cyrillic і, written as Unicode in the message
     u = _one("Verify at https://cіbeg-secure.test now", "url")

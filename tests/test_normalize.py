@@ -41,3 +41,8 @@ def test_folding_maps_cyrillic_lookalikes_to_latin_and_lowercases() -> None:
 def test_text_and_folded_stay_aligned() -> None:
     n = normalize("Ｆａｗｒｙ فوري ١٢٣ İ")
     assert len(n.text) == len(n.folded) == len(n.index)
+
+
+def test_fold_of_plain_ascii_matches_the_full_pass() -> None:
+    every_ascii = "".join(chr(i) for i in range(128))
+    assert fold(every_ascii) == normalize(every_ascii).folded

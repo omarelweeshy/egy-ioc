@@ -4,7 +4,8 @@ domains and lookalikes.
 Lookalike checks are heuristics with known false positives (a real but unlisted brand domain)
 and false negatives (a lookalike that shares no token with the brand). They say why they fired,
 so a reviewer can judge each hit. The Public Suffix List isn't used, to stay dependency-free;
-`site` is an approximation that knows Egyptian second-level suffixes and common free hosts.
+`site` is an approximation that knows common country suffixes such as com.eg and co.uk, and
+common free hosts.
 """
 
 from __future__ import annotations
@@ -21,18 +22,12 @@ from egy_ioc.normalize import fold
 # RFC 2606 reserved names: accepted so tests and docs never have to name a real domain.
 _RESERVED_TLDS = frozenset({"test", "example", "invalid", "localhost"})
 
-_SECOND_LEVEL = frozenset(
-    {
-        *(f"{s}.eg" for s in ("com", "gov", "org", "net", "edu", "sci", "eun", "name", "info")),
-        *(f"{s}.sa" for s in ("com", "gov", "org", "net", "edu")),
-        *(f"{s}.uk" for s in ("co", "org", "gov", "ac")),
-        "com.tr",
-        "com.br",
-        "co.in",
-        "com.ng",
-        "co.za",
-    }
+# "com.eg", "co.uk", "gov.ph": under a two-letter country code these words are almost always
+# public suffixes, so the registered name is one label further left.
+_SECOND_LEVEL_WORDS = frozenset(
+    {"ac", "co", "com", "edu", "gob", "gouv", "gov", "mil", "net", "org"}
 )
+_SECOND_LEVEL = frozenset({"eun.eg", "info.eg", "name.eg", "sci.eg"})
 
 SHORTENERS = frozenset(
     {
@@ -97,6 +92,26 @@ FREE_HOSTING = frozenset(
         "surge.sh",
         "azurewebsites.net",
         "sites.google.com",
+        "amplifyapp.com",
+        "base44.app",
+        "carrd.co",
+        "dynv6.net",
+        "fly.dev",
+        "hostingersite.com",
+        "lovable.app",
+        "mooo.com",
+        "myshopify.com",
+        "nip.io",
+        "sslip.io",
+        "square.site",
+        "up.railway.app",
+        "wixstudio.com",
+        "wordpress.com",
+        # DNSHE's free registration suffixes (its public README, 2026-12-23)
+        "cc.cd",
+        "ccwu.cc",
+        "de5.net",
+        "us.ci",
     }
 )
 
@@ -158,6 +173,10 @@ def _suffix(host: str, suffixes: frozenset[str]) -> str | None:
     return None
 
 
+def _is_second_level(label: str, tld: str) -> bool:
+    return (len(tld) == 2 and label in _SECOND_LEVEL_WORDS) or f"{label}.{tld}" in _SECOND_LEVEL
+
+
 def site_of(host: str) -> str:
     """Approximate registrable domain: the part a person had to register or claim."""
     labels = host.split(".")
@@ -165,7 +184,7 @@ def site_of(host: str) -> str:
     if free is not None:
         n = free.count(".") + 2
         return ".".join(labels[-n:]) if len(labels) >= n else host
-    if len(labels) >= 3 and ".".join(labels[-2:]) in _SECOND_LEVEL:
+    if len(labels) >= 3 and _is_second_level(labels[-2], labels[-1]):
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
 
@@ -292,7 +311,10 @@ def _lookalike(host: str, name: _NameParts, b: Brand) -> str | None:
             return "contains_brand"
         if t in name.joined_folded or skeleton in name.skeleton:
             return "homoglyph"
-        if len(t) >= 6 and any(_edit_distance_le1(x, t) for x in name.folded_tokens if len(x) >= 5):
+        if len(t) >= 6 and any(
+            len(x) >= 5 and abs(len(x) - len(t)) <= 1 and _edit_distance_le1(x, t)
+            for x in name.folded_tokens
+        ):
             return "typo"
     for st in b.short_tokens:
         if st in name.tokens or st in name.folded_tokens:

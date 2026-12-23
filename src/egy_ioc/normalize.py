@@ -120,5 +120,7 @@ def normalize(source: str) -> Normalized:
 
 
 def fold(text: str) -> str:
-    """The folded view of a string on its own (used for aliases and keywords)."""
+    """The folded view of a string on its own (used for aliases, keywords and host names)."""
+    if text.isascii():  # nothing to drop or map, and most host names are plain ASCII
+        return text.lower()
     return normalize(text).folded
