@@ -1,6 +1,9 @@
+from itertools import product
+
 import pytest
 
 from egy_ioc import Indicator, analyze_host, extract
+from egy_ioc.domains import _edit_distance_le1  # pyright: ignore[reportPrivateUsage]
 
 
 def _one(text: str, kind: str) -> Indicator:
@@ -169,3 +172,19 @@ def test_email_local_part_is_not_a_domain() -> None:
 def test_digits_in_urls_are_not_phones() -> None:
     found = extract("https://x-pay.test/?ref=01000000001")
     assert [i.type for i in found] == ["url"]
+
+
+def test_edit_distance_against_every_single_edit() -> None:
+    def edits(word: str) -> set[str]:
+        out = {word}
+        for i in range(len(word) + 1):
+            out |= {word[:i] + c + word[i:] for c in "abc"}
+            out |= {word[:i] + c + word[i + 1 :] for c in "abc"} if i < len(word) else set()
+            out.add(word[:i] + word[i + 1 :])
+            out.add(word[:i] + word[i : i + 2][::-1] + word[i + 2 :])
+        return out
+
+    words = ["".join(p) for n in range(6) for p in product("abc", repeat=n)]
+    for a in words:
+        near = edits(a)
+        assert all(_edit_distance_le1(a, b) == (b in near) for b in words)

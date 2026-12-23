@@ -112,6 +112,12 @@ FREE_HOSTING = frozenset(
         "ccwu.cc",
         "de5.net",
         "us.ci",
+        # DigitalPlat FreeDomain's suffixes (its README, 2026-12-23)
+        "dpdns.org",
+        "qd.je",
+        "qzz.io",
+        "us.kg",
+        "xx.kg",
     }
 )
 
@@ -212,20 +218,16 @@ def _skeleton(s: str) -> str:
 
 def _edit_distance_le1(a: str, b: str) -> bool:
     """True if a and b differ by at most one insertion, deletion, substitution or swap."""
-    if a == b:
-        return True
-    la, lb = len(a), len(b)
-    if abs(la - lb) > 1:
-        return False
-    if la == lb:
-        diff = [i for i in range(la) if a[i] != b[i]]
-        if len(diff) == 1:
-            return True
-        i = diff[0]
-        return len(diff) == 2 and diff[1] == i + 1 and a[i] == b[i + 1] and a[i + 1] == b[i]
-    if la > lb:
+    if len(a) > len(b):
         a, b = b, a
-    return any(a == b[:i] + b[i + 1 :] for i in range(len(b)))
+    if len(b) - len(a) > 1:
+        return False
+    i = next((i for i, c in enumerate(a) if c != b[i]), len(a))  # first difference
+    if len(a) < len(b):
+        return a[i:] == b[i + 1 :]
+    if a[i + 1 :] == b[i + 1 :]:
+        return True
+    return a[i : i + 2] == b[i : i + 2][::-1] and a[i + 2 :] == b[i + 2 :]
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +281,7 @@ class _NameParts:
     joined: str
     joined_folded: str
     skeleton: str
+    typo_tokens: list[str]  # long enough for a typo check
     has_context: bool
 
 
@@ -294,6 +297,7 @@ def _name_parts(host: str, unicode_host: str, site: str) -> _NameParts:
         joined="".join(tokens),
         joined_folded=joined_folded,
         skeleton=_skeleton(joined_folded),
+        typo_tokens=[t for t in folded_tokens if len(t) >= 5],
         has_context=any(t in CONTEXT_TOKENS for t in tokens),
     )
 
@@ -311,11 +315,10 @@ def _lookalike(host: str, name: _NameParts, b: Brand) -> str | None:
             return "contains_brand"
         if t in name.joined_folded or skeleton in name.skeleton:
             return "homoglyph"
-        if len(t) >= 6 and any(
-            len(x) >= 5 and abs(len(x) - len(t)) <= 1 and _edit_distance_le1(x, t)
-            for x in name.folded_tokens
-        ):
-            return "typo"
+        if len(t) >= 6:
+            for x in name.typo_tokens:
+                if abs(len(x) - len(t)) <= 1 and _edit_distance_le1(x, t):
+                    return "typo"
     for st in b.short_tokens:
         if st in name.tokens or st in name.folded_tokens:
             return "brand_label"
