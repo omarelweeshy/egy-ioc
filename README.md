@@ -17,6 +17,7 @@ Most tools are built for English threat reports, so they miss this:
 | `https://cіbeg-secure.test` (Cyrillic `і`) | A URL | URL flagged `lookalike_brand: cib`, reason `homoglyph` |
 | `منحـــة تَكافُل وكَرامة` (tatweel and diacritics to dodge filters) | No match | Brand `takaful_karama` |
 | `ابعتلي الكود اللي جالك` | Nothing | Signal `otp_request` |
+| `https://evil.test\.instapay.eg/login` (a browser reads `\` as `/`) | A link on `instapay.eg` | A link on `evil.test`, flagged `backslash_in_url` |
 | `لا تشارك هذا الرمز` (a real bank's warning) | n/a | **No** signal |
 
 ## Install
@@ -45,9 +46,11 @@ for i in extract(msg):
 egy-ioc extract message.txt                    # JSON list
 egy-ioc extract messages.txt --lines --unique  # one JSON line per message
 egy-ioc extract message.txt --types wallet,url --defang
-egy-ioc redact messages.txt --lines            # placeholders instead of numbers, emails, handles
+egy-ioc redact messages.txt --lines            # placeholders instead of personal data
 egy-ioc normalize message.txt --folded         # see what the matchers see
 ```
+
+Input is UTF-8 text, or the UTF-16 that Windows PowerShell writes. Leave the file out, or write `-`, to read from another command.
 
 Output for the message above (`--types amount,phone,wallet,url,signal`, trimmed):
 
@@ -72,9 +75,12 @@ Output for the message above (`--types amount,phone,wallet,url,signal`, trimmed)
 
 | Type | Value | Notes |
 |---|---|---|
-| `phone` | E.164 | Egyptian mobiles (010, 011, 012, 015) in any common format; other numbers written with `+` or `00` as `country: intl` |
+| `phone` | E.164 | Egyptian mobiles (010, 011, 012, 015) in any common format, including `(010) 0000 0001`, `010 - 0000 0001` and every digit apart; other numbers written with `+` or `00` as `country: intl` |
 | `hotline` | Five digits | 15xxx to 19xxx, only with a word like الخط الساخن, اتصل or hotline close to it |
 | `wallet` | E.164 | A mobile number with a wallet keyword within 60 characters before or 40 after: Vodafone Cash, e& / Etisalat Cash, Orange Cash, WE Pay, InstaPay, or a generic "محفظة" (`unknown`) |
+| `iban` | 29 characters | Egyptian IBANs with valid check digits, with the `bank_code` |
+| `card` | Digits | Bank card numbers with a valid check digit |
+| `national_id` | 14 digits | Egyptian national IDs with a real birth date and governorate |
 | `instapay_handle` | `name@instapay` | Lowercased |
 | `instapay_link` | URL | Links on `ipn.eg` |
 | `url`, `domain` | Refanged, lowercase host | Host analysis in `attrs`, see below |
@@ -87,7 +93,9 @@ Output for the message above (`--types amount,phone,wallet,url,signal`, trimmed)
 
 ### Host analysis
 
-Each `url`, `domain` and `email` carries: `host` (ASCII, punycode for IDNs), `site` (approximate registrable domain), and when they apply `unicode_host`, `punycode`, `official_brand`, `lookalike_brand` + `lookalike_reason`, `shortener`, `free_hosting` (dynamic DNS, Vercel, Netlify, GitHub Pages, ...), `userinfo_in_url` (`https://instapay.eg@evil.test/` goes to `evil.test`), `defanged`, `file_ext`.
+Each `url`, `domain` and `email` carries: `host` (ASCII, punycode for IDNs), `site` (approximate registrable domain), and when they apply `unicode_host`, `punycode`, `official_brand`, `lookalike_brand` + `lookalike_reason`, `shortener`, `free_hosting` (dynamic DNS, Vercel, Netlify, GitHub Pages, ...), `ip_address`, `userinfo_in_url` (`https://instapay.eg@evil.test/` goes to `evil.test`), `backslash_in_url`, `defanged`, `file_ext`.
+
+The host is always the one a browser would open. A backslash counts as a slash, `%2E` in a host is a dot, and an address hidden as one number (`http://3221225991/`) is shown as `192.0.2.7`.
 
 Lookalike reasons:
 
@@ -103,7 +111,9 @@ A domain is marked `official_brand` only if it's on the confirmed list below. Ge
 
 ## Hiding personal data
 
-`redact()` replaces phone numbers, wallets, emails, InstaPay handles and links with placeholders. Without a key they're numbered per message (`[PHONE_1]`). With a key (`--key-env NAME` reads it from an environment variable) they become `[PHONE:<HMAC-SHA256 prefix>]`, stable across messages, so you can still see that two messages used the same wallet.
+`redact()` replaces phone numbers, wallets, emails, InstaPay handles and links, IBANs, bank cards and national IDs with placeholders. Other links stay, because they are the evidence, but a number or an email written inside one is replaced too. Names and addresses are not found, so read a message before you publish it.
+
+Without a key they're numbered per message (`[PHONE_1]`). With a key (`--key-env NAME` reads it from an environment variable) they become `[PHONE:<HMAC-SHA256 prefix>]`, stable across messages, so you can still see that two messages used the same wallet.
 
 A plain hash is not safe here. Egypt has about 400 million possible mobile numbers, and a laptop can hash them all in minutes. An HMAC can't be reversed without the key. Keep the key out of the repository.
 
@@ -131,7 +141,8 @@ Takaful and Karama, the Ministry of Social Solidarity, NOSI and the Ministry of 
 
 - **Not measured on real messages yet.** Expect misses and false alarms.
 - The operator is the one that issued the prefix. Egypt has number portability, so it may have changed.
-- No landlines.
+- Landlines only with the country code (`+20 2 ...`).
+- IBANs from other countries are not recognised.
 - Amounts in words need جنيه after them. Unclear ones ("مية ونص جنيه") are skipped, not guessed.
 - URLs stop at the first Arabic letter, so Arabic text in a path is cut off. `.مصر` is the only Arabic-script TLD handled.
 - `otp_request` needs a command verb and a code word close together, so reworded requests are missed.
@@ -146,7 +157,7 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-The tests include 3,000 random mixed messages that check every position. CI runs on Python 3.11 and 3.13.
+The tests include 3,000 random mixed messages that check every position, long inputs that must not slow it down, and the examples in this README. CI runs on Python 3.11 and 3.13 on Linux, and 3.13 on Windows. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Part of
 

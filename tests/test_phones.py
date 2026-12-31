@@ -19,6 +19,18 @@ from egy_ioc.phones import egyptian_e164, find_phones
         ("201000000001", "+201000000001"),
         ("٠١٠٠٠٠٠٠٠٠١", "+201000000001"),
         ("٠١٠٠ ٠٠٠ ٠٠٠١", "+201000000001"),
+        ("(010) 0000 0001", "+201000000001"),
+        ("(010)00000001", "+201000000001"),
+        ("010 - 0000 0001", "+201000000001"),
+        ("0100  000  0001", "+201000000001"),
+        ("0100–000–0001", "+201000000001"),  # en dash
+        ("0100\u2011000\u20110001", "+201000000001"),  # non-breaking hyphen
+        ("010/00000001", "+201000000001"),
+        ("010_0000_0001", "+201000000001"),
+        ("+20 (10) 0000 0001", "+201000000001"),
+        ("+20 (010) 0000 0001", "+201000000001"),
+        ("+20-10-0000-0001", "+201000000001"),
+        ("0 1 0 0 0 0 0 0 0 0 1", "+201000000001"),  # every digit apart, to slip past a filter
     ],
 )
 def test_egyptian_mobile_formats(text: str, e164: str) -> None:
@@ -49,6 +61,11 @@ def test_operator_from_prefix(number: str, operator: str) -> None:
         "010000000012",  # 12 digits
         "رقم الطلب 1234567",
         "ID01000000001",  # digits glued to Latin letters (an order or account ID)
+        "01/10/2026 123",  # a date and a number
+        "01-10-2026 123",
+        "0 1 2 3 4 5 6 7 8 9 1 0",
+        "من 01 الى 10 يوم 2026123",
+        "0100\n0000001",  # two lines
     ],
 )
 def test_not_phone_numbers(text: str) -> None:
@@ -70,6 +87,31 @@ def test_international_number() -> None:
     (p,) = [i for i in extract("كلم المالك +44 7700 900123") if i.type == "phone"]
     assert p.value == "+447700900123"
     assert p.attrs == {"country": "intl"}
+
+
+@pytest.mark.parametrize(
+    ("text", "e164"),
+    [
+        ("+44 (0)7700 900123", "+447700900123"),
+        ("+1 (202) 555-0123", "+12025550123"),
+        ("+971 50 - 000 0001", "+971500000001"),
+        ("00966500000001", "+966500000001"),
+    ],
+)
+def test_international_formats(text: str, e164: str) -> None:
+    (p,) = [i for i in extract(f"كلم {text} شكرا") if i.type == "phone"]
+    assert (p.value, p.raw) == (e164, text)
+
+
+def test_landline_with_the_country_code() -> None:
+    (p,) = [i for i in extract("فودافون كاش +20 2 2795 0000") if i.type in {"phone", "wallet"}]
+    assert (p.type, p.value, p.attrs) == ("phone", "+20227950000", {"country": "EG"})
+    assert [i for i in extract("+20 10 0000 000") if i.type == "phone"] == []  # a digit short
+
+
+def test_number_in_brackets_keeps_the_brackets_out() -> None:
+    (p,) = [i for i in extract("كلمني (01000000001) شكرا") if i.type == "phone"]
+    assert p.raw == "01000000001"
 
 
 def test_find_phones_does_not_double_count_egyptian_as_international() -> None:

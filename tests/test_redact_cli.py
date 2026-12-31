@@ -69,6 +69,41 @@ def test_cli_redact_with_key_env(
     assert capsys.readouterr().out.strip() == f"رقم [PHONE:{keyed_id('+201000000001', b'k')}]"
 
 
+def test_cli_explains_a_missing_file(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["extract", "no-such-file.txt"]) == 2
+    err = capsys.readouterr().err
+    assert "no-such-file.txt" in err
+    assert "Traceback" not in err
+
+
+def test_cli_explains_a_file_that_is_not_utf8(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = tmp_path / "old.txt"
+    p.write_bytes("رقم 01000000001".encode("cp1256"))
+    assert main(["extract", str(p)]) == 2
+    assert "UTF-8" in capsys.readouterr().err
+
+
+def test_cli_reads_utf16_from_powershell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = tmp_path / "m.txt"
+    p.write_bytes("رقم 01000000001".encode("utf-16"))  # what `echo ... > m.txt` writes there
+    assert main(["redact", str(p)]) == 0
+    assert capsys.readouterr().out.strip() == "رقم [PHONE_1]"
+
+
+def test_cli_counts_lines_like_an_editor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = tmp_path / "m.txt"
+    p.write_bytes("a\u2028b\r\n01000000001\n".encode())  # U+2028 sits inside one message
+    assert main(["extract", str(p), "--lines"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["line"] for r in rows] == [1, 2]
+
+
 def test_cli_rejects_unknown_type(tmp_path: Path) -> None:
     p = tmp_path / "m.txt"
     p.write_text("x", encoding="utf-8")

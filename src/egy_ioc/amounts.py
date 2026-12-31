@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from egy_ioc.number_words import find_numbers
+from egy_ioc.spans import Spans
 
 _NUM = r"(?P<num>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<frac>\d{1,2}))?"
 _MULT = r"(?:\s?(?P<mult>الف|الاف|مليون|k|alf|t?alaf|million|milyon)(?![^\W\d_]))?"
@@ -51,12 +52,15 @@ def _value(m: re.Match[str]) -> str:
 def find_amounts(folded: str) -> list[AmountMatch]:
     # Words first: in "3 مليون و200 ألف جنيه" the digits alone would give only the 200,000.
     out: list[AmountMatch] = []
+    taken = Spans(len(folded))
     for n in find_numbers(folded):
         cur = _WORDS_CUR.match(folded, n.end)
         if cur is not None and n.value > 0:
             out.append(AmountMatch(n.start, cur.end(), _text(n.value)))
+            taken.claim(n.start, cur.end())
     for pattern in (_AFTER, _BEFORE):
         for m in pattern.finditer(folded):
-            if not any(m.start() < a.end and a.start < m.end() for a in out):
+            if taken.free(m.start(), m.end()):
                 out.append(AmountMatch(m.start(), m.end(), _value(m)))
+                taken.claim(m.start(), m.end())
     return sorted(out, key=lambda a: a.start)

@@ -11,6 +11,7 @@ common free hosts.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import re
 from dataclasses import dataclass
 from functools import cache
@@ -18,6 +19,9 @@ from importlib import resources
 
 from egy_ioc.brands import BRANDS, CONTEXT_TOKENS, Brand
 from egy_ioc.normalize import fold
+
+_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+_NUMBER = re.compile(r"0x[0-9a-f]*|[0-9]+")
 
 # RFC 2606 reserved names: accepted so tests and docs never have to name a real domain.
 _RESERVED_TLDS = frozenset({"test", "example", "invalid", "localhost"})
@@ -240,6 +244,7 @@ class HostInfo:
     reason: str | None = None  # why `lookalike` fired
     shortener: bool = False
     free_hosting: bool = False
+    ip_address: bool = False
 
     @property
     def punycode(self) -> bool:
@@ -260,6 +265,8 @@ class HostInfo:
             out["shortener"] = "true"
         if self.free_hosting:
             out["free_hosting"] = "true"
+        if self.ip_address:
+            out["ip_address"] = "true"
         return out
 
 
@@ -325,18 +332,47 @@ def _lookalike(host: str, name: _NameParts, b: Brand) -> str | None:
     return None
 
 
+def _ip_address(host: str) -> str | None:
+    """The address a browser opens for a host written as a number, in any form it accepts:
+    192.0.2.7, 3221225991, 0xC0000207, 0300.0.2.7 or [2001:db8::7]. None if it accepts none."""
+    if host.startswith("["):
+        try:
+            return str(ipaddress.IPv6Address(host[1:].removesuffix("]")))
+        except ValueError:
+            return None
+    parts = host.split(".")
+    if len(parts) > 4:
+        return None
+    numbers: list[int] = []
+    for p in parts:
+        if not _NUMBER.fullmatch(p):
+            return None
+        base = 16 if p.startswith("0x") else 8 if len(p) > 1 and p[0] == "0" else 10
+        try:
+            numbers.append(int(p[2:] or "0", 16) if base == 16 else int(p, base))
+        except ValueError:  # an 8 or 9 in an octal number, or thousands of digits
+            return None
+    *high, last = numbers
+    if any(n > 255 for n in high) or last >= 256 ** (4 - len(high)):
+        return None
+    return str(ipaddress.IPv4Address(last + sum(n << (24 - 8 * i) for i, n in enumerate(high))))
+
+
 def analyze_host(host: str) -> HostInfo | None:
-    """None when the host can't be a real domain (no valid TLD and not an IP address)."""
+    """None when no browser would open the host: characters or labels that can't be in one, no
+    valid TLD, or an impossible IP address."""
     ascii_host = to_ascii(host)
-    if ascii_host is None or "." not in ascii_host:
+    if not ascii_host:
+        return None
+    if ascii_host[0] == "[" or _NUMBER.fullmatch(ascii_host.rsplit(".", 1)[-1]):
+        ip = _ip_address(ascii_host)
+        return HostInfo(ip, ip, ip, ip_address=True) if ip else None
+    if "." not in ascii_host or len(ascii_host) > 253:
+        return None
+    if not all(_LABEL.fullmatch(x) for x in ascii_host.split(".")) or not has_valid_tld(ascii_host):
         return None
     bare = ascii_host[4:] if ascii_host.startswith("www.") else ascii_host
-    is_ip = bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", ascii_host))
-    if not is_ip and not has_valid_tld(ascii_host):
-        return None
     unicode_host = to_unicode(ascii_host)
-    if is_ip:
-        return HostInfo(ascii_host, unicode_host, ascii_host)
     site = site_of(bare)
     official = _official_brand(bare)
     lookalike = reason = None

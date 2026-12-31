@@ -5,9 +5,10 @@ character keeps the position it came from, so any match maps back to exact offse
 original string (the evidence).
 
 - ``text``: Unicode NFKC per character (Arabic presentation forms become ordinary letters),
-  Arabic-Indic and Persian digits become ASCII, and invisible characters are removed: tatweel,
-  harakat, zero-width and direction marks. Values are read from this view, so a URL or a handle
-  keeps its letters and case as written.
+  Arabic-Indic and Persian digits become ASCII, and characters that only change how a word looks
+  to a filter are removed: tatweel, harakat, zero-width and direction marks, and strike-through
+  or underline marks. Values are read from this view, so a URL or a handle keeps its letters and
+  case as written.
 - ``folded``: ``text`` lowercased, with Arabic letter variants folded (أ إ آ to ا, ى to ي, ة to ه,
   ڤ to ف, ...) and Cyrillic or Greek lookalikes mapped to Latin. Keywords and brands are matched
   here, so "إنستاباي", "انستاباى" and "انستـــاباي" all match one alias.
@@ -23,6 +24,7 @@ _DIGITS: dict[str, str] = {
     **{chr(0x06F0 + i): str(i) for i in range(10)},  # Persian ۰-۹
     "\u066b": ".",  # Arabic decimal separator
     "\u066c": ",",  # Arabic thousands separator
+    "\u3002": ".",  # ideographic full stop: browsers read it as a dot in a link
 }
 
 _FOLD = str.maketrans(
@@ -62,8 +64,14 @@ _FOLD = str.maketrans(
         "ι": "i",
         "κ": "k",
         "ν": "v",
+        # Apostrophes that phones and word processors type
+        "’": "'",
+        "‘": "'",
+        "ʼ": "'",
     }
 )
+# Capitals that look Latin only before lowercasing: "СІВ" in Cyrillic is not "cib" but "сів".
+_CAPITALS = dict(zip("ВНКМТΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "bhkmtabezhikmnoptyx", strict=True))
 
 
 def _is_dropped(c: str) -> bool:
@@ -78,7 +86,13 @@ def _is_dropped(c: str) -> bool:
         or 0x200B <= o <= 0x200F  # zero-width space/joiners, LRM, RLM
         or 0x202A <= o <= 0x202E  # bidi embeddings and overrides
         or 0x2060 <= o <= 0x2069  # word joiner, bidi isolates
+        or 0x0300 <= o <= 0x036F  # combining marks: "I̶n̶s̶t̶a̶P̶a̶y̶"
+        or 0x20D0 <= o <= 0x20FF
+        or 0xFE00 <= o <= 0xFE0F  # variation selectors
+        or 0xE0000 <= o <= 0xE01EF  # tags and more variation selectors
+        or 0x180B <= o <= 0x180F
         or o in (0x061C, 0xFEFF, 0x00AD)  # Arabic letter mark, BOM, soft hyphen
+        or o in (0x115F, 0x1160, 0x3164, 0xFFA0)  # Hangul letters that draw nothing
     )
 
 
@@ -112,7 +126,7 @@ def normalize(source: str) -> Normalized:
             if unicodedata.category(c) == "Zs":
                 c = " "
             c = _DIGITS.get(c, c)
-            lower = c.lower()
+            lower = _CAPITALS.get(c) or c.lower()
             text.append(c)
             folded.append((lower if len(lower) == 1 else c).translate(_FOLD))
             index.append(i)

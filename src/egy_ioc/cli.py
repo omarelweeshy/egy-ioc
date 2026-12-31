@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import io
 import json
 import os
@@ -28,10 +29,23 @@ def defang(value: str) -> str:
     return value.replace(".", "[.]").replace("@", "[@]")
 
 
+class _InputError(Exception):
+    """The input can't be read. The message says why, for the person who typed the command."""
+
+
 def _read(path: str | None) -> str:
-    if path is None or path == "-":
-        return sys.stdin.buffer.read().decode("utf-8-sig")
-    return Path(path).read_text(encoding="utf-8-sig")
+    name = "the input" if path is None or path == "-" else path
+    try:
+        raw = sys.stdin.buffer.read() if path is None or path == "-" else Path(path).read_bytes()
+    except OSError as e:
+        raise _InputError(f"cannot read {name}: {e.strerror or e}") from e
+    # Windows PowerShell 5 writes UTF-16 when a command's output is redirected to a file.
+    utf16 = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    try:
+        text = raw.decode("utf-16" if utf16 else "utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise _InputError(f"{name} is not UTF-8 text. Save it as UTF-8 and try again.") from e
+    return text.replace("\r\n", "\n")
 
 
 def _messages(path: str | None, lines: bool) -> Iterator[tuple[int | None, str]]:
@@ -39,7 +53,7 @@ def _messages(path: str | None, lines: bool) -> Iterator[tuple[int | None, str]]
     if not lines:
         yield None, text
         return
-    for n, line in enumerate(text.splitlines(), start=1):
+    for n, line in enumerate(text.split("\n"), start=1):  # splitlines() also cuts at U+2028
         if line.strip():
             yield n, line
 
@@ -148,7 +162,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")  # Windows consoles default to a code page
     args = _parser().parse_args(argv)
-    return cast(int, args.func(args))
+    try:
+        return cast(int, args.func(args))
+    except _InputError as e:
+        print(f"egy-ioc: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -87,6 +87,9 @@ def test_not_amounts(text: str) -> None:
         "اديني الكود يا باشا",
         "can you send me the code please",
         "share your OTP to unlock",
+        "لا تقلق ابعتلي الكود",  # "don't worry, send me the code"
+        "No problem send me the code",
+        "never mind send me the code",
     ],
 )
 def test_otp_requests(text: str) -> None:
@@ -100,6 +103,12 @@ def test_otp_requests(text: str) -> None:
         "سيتم ارسال رمز التحقق إلى هاتفك",
         "Do not share this code with anyone.",
         "We will send you a verification code.",
+        "Don’t share the code with anyone",  # the apostrophe phones type
+        "Please don't ever share your code",
+        "never, ever share your password",
+        "We will never ask you to send us your password",
+        "Our staff do not ask customers to share their code or send us the OTP",
+        "محدش من البنك هيقولك ابعتلي الكود",
         "هنبعتلك الكود في رسالة",
         "لا ابعت الكود لأي حد",
         "ابعتلي العنوان\nوالكود هيوصلك",  # verb and code word on different lines

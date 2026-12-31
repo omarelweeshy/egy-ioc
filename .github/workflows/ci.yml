@@ -10,18 +10,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    name: Lint, typecheck, tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: Lint, typecheck, tests (Python ${{ matrix.python }}${{ matrix.os == 'windows-latest' && ', Windows' || '' }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python: ["3.11", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.13"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.1"
           python-version: ${{ matrix.python }}
@@ -31,3 +35,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright
       - run: uv run pytest
+      # The package a user installs, not the source tree: the data file has to be in it.
+      # By file and not by name, because the name is not registered on PyPI.
+      - run: uv build --wheel --out-dir built && uv run --no-project --isolated --with built/*.whl egy-ioc extract examples/messages.txt --lines
+        shell: bash

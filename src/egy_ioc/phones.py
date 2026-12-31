@@ -1,8 +1,10 @@
 """Phone numbers: Egyptian mobiles in any common format, and other international numbers.
 
 Patterns run on the normalized text, where Arabic-Indic digits are already ASCII. A number may
-be split by single spaces, dots or dashes ("0100 000 0001", "+20 10-0000-0001"), and may touch
-Arabic letters ("رقمي01000000001"), which sloppy messages often do.
+be split by spaces, dots, dashes or underscores ("0100 000 0001", "010 - 0000 0001"), may have its
+prefix in brackets ("(010) 0000 0001"), and may touch Arabic letters ("رقمي01000000001"), which
+sloppy messages often do. The prefix itself is never split, so a date with a number after it
+("01-10-2026 123") isn't a phone.
 
 The operator comes from the prefix the number was issued with. Egypt has mobile number
 portability, so the current operator can differ.
@@ -13,18 +15,30 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_SEP = r"[ .-]?"
+from egy_ioc.spans import Spans
+
+_DASH = r"\-\u2010-\u2015\u2212"
+_SEP = rf"(?:[ ]{{0,2}}[._{_DASH}][ ]{{0,2}}|[ ]{{1,3}})?"
 _EG_MOBILE = re.compile(
     r"(?<![0-9A-Za-z+])"
     r"(?:"
-    rf"(?:\+|00)[ ]?20{_SEP}(?:\(0\){_SEP}|0{_SEP})?"  # +20 / 0020, optional trunk 0
-    r"|20(?=1[0125]\d{8}(?!\d))"  # bare 20 only when written as one 12-digit run
-    r"|0"  # national trunk prefix
+    rf"(?:\+|00)[ ]?20{_SEP}(?:\(0\){_SEP}|0{_SEP})?(?:\(0?1[0125]\)|1{_SEP}[0125])"
+    r"|201[0125](?=\d{8}(?!\d))"  # bare 20 only when written as one 12-digit run
+    r"|(?:\(01[0125]\)|01[0125])(?:[ ]?/[ ]?)?"
     r")"
-    rf"1{_SEP}[0125](?:{_SEP}\d){{8}}"
+    rf"(?:{_SEP}\d){{8}}"
     r"(?![0-9A-Za-z])"
 )
-_INTL = re.compile(r"(?<![0-9A-Za-z+])(?:\+|00)(?!20)[1-9](?:[ .-]?\d){7,13}(?![0-9A-Za-z])")
+# "0 1 0 0 0 ...": every digit apart, to slip past a filter.
+_SPACED = re.compile(
+    r"(?<![0-9A-Za-z+])0(?P<s>[ ._-])1(?P=s)[0125](?:(?P=s)\d){8}(?![0-9A-Za-z]|(?P=s)\d)"
+)
+_INTL = re.compile(
+    rf"(?<![0-9A-Za-z+])(?:\+|00)[ ]?[1-9]\d{{0,2}}{_SEP}"  # country
+    rf"(?:\(0\){_SEP})?(?:\(\d{{1,4}}\)|\d{{1,4}}){_SEP}"  # area or operator
+    rf"\d(?:[ .{_DASH}]?\d){{3,12}}(?![0-9A-Za-z])"
+)
+_EG_LANDLINE = re.compile(r"20(?:2\d{8}|3\d{7}|(?:13|15|[4-689]\d)\d{7})")
 
 OPERATORS = {"0": "vodafone", "1": "etisalat", "2": "orange", "5": "we"}
 
@@ -35,7 +49,7 @@ class PhoneMatch:
     end: int
     e164: str
     country: str  # "EG" or "intl" (the country of other numbers isn't resolved)
-    operator: str | None
+    operator: str | None  # None for a landline or a number outside Egypt
 
 
 def operator_of(e164: str) -> str:
@@ -51,17 +65,21 @@ def egyptian_e164(digits: str) -> str | None:
 
 def find_phones(text: str) -> list[PhoneMatch]:
     out: list[PhoneMatch] = []
-    for m in _EG_MOBILE.finditer(text):
-        digits = re.sub(r"\D", "", m.group(0))
-        e164 = egyptian_e164(digits)
-        if e164 is not None:
-            out.append(PhoneMatch(m.start(), m.end(), e164, "EG", operator_of(e164)))
+    taken = Spans(len(text))
+    for pattern in (_EG_MOBILE, _SPACED):
+        for m in pattern.finditer(text):
+            e164 = egyptian_e164(re.sub(r"\D", "", m.group(0)))
+            if e164 is not None and taken.free(m.start(), m.end()):
+                out.append(PhoneMatch(m.start(), m.end(), e164, "EG", operator_of(e164)))
+                taken.claim(m.start(), m.end())
     for m in _INTL.finditer(text):
-        if any(m.start() < p.end and p.start < m.end() for p in out):
+        if not taken.free(m.start(), m.end()):
             continue
-        digits = re.sub(r"\D", "", m.group(0))
-        if digits.startswith("00"):
-            digits = digits[2:]
-        if 8 <= len(digits) <= 15:
+        digits = re.sub(r"\D", "", m.group(0).replace("(0)", "")).removeprefix("00")
+        if digits.startswith("20"):
+            digits = re.sub(r"^200", "20", digits)
+            if _EG_LANDLINE.fullmatch(digits):
+                out.append(PhoneMatch(m.start(), m.end(), "+" + digits, "EG", None))
+        elif 8 <= len(digits) <= 15:
             out.append(PhoneMatch(m.start(), m.end(), "+" + digits, "intl", None))
     return sorted(out, key=lambda p: p.start)
